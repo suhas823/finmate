@@ -32,7 +32,14 @@ type FinanceCtx = {
   maxQuestions: number;
   answerQuestion: (answer: string) => Promise<void>;
   endFlow: () => void;
+  upsertGoal: (name: string, target: number) => Promise<void>;
+  deleteAllData: () => Promise<void>;
+  memory: MemoryRow[];
+  refreshMemory: () => Promise<void>;
+  deleteMemory: (id: string) => Promise<void>;
 };
+
+type MemoryRow = { id: string; key: string; value: string };
 
 const Ctx = createContext<FinanceCtx | null>(null);
 
@@ -47,6 +54,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [askedCount, setAskedCount] = useState(0);
   const [flowDone, setFlowDone] = useState(false);
   const [flowLoading, setFlowLoading] = useState(false);
+  const [memory, setMemory] = useState<MemoryRow[]>([]);
 
   const refresh = useCallback(async () => {
     if (!supabase || !userId) {
@@ -108,10 +116,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const importFromFile = useCallback(
     async (file: File, password?: string) => {
       if (!supabase || !userId) return { count: 0, firstQuestion: null };
-      const memory = await fetchMemory();
-      const result = await analyzeStatement(file, password, memory);
-      if (result.transactions.length) {
-        await supabase.from("transactions").insert(result.transactions.map((t) => ({ ...t, user_id: userId })));
+      const mem = await fetchMemory();
+      const result = await analyzeStatement(file, password, mem);
+
+      // Dedup: skip rows that already exist (same date + amount + label).
+      const seen = new Set(transactions.map((t) => `${t.txn_date}|${t.amount}|${(t.label ?? "").toLowerCase()}`));
+      const fresh = result.transactions.filter(
+        (t) => !seen.has(`${t.txn_date}|${t.amount}|${(t.label ?? "").toLowerCase()}`)
+      );
+      const inserted = fresh.length;
+
+      if (fresh.length) {
+        await supabase.from("transactions").insert(fresh.map((t) => ({ ...t, user_id: userId })));
         await refresh();
       }
       // Reset the QA flow for the new upload
@@ -125,9 +141,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setFirstQuestion(null);
         setFlowDone(true);
       }
-      return { count: result.transactions.length, firstQuestion: result.firstQuestion };
+      return { count: inserted, firstQuestion: result.firstQuestion };
     },
-    [userId, refresh, fetchMemory]
+    [userId, refresh, fetchMemory, transactions]
   );
 
   // Loop: user answers current question → store → ask agent for next (or done).
@@ -251,6 +267,59 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     await refresh();
   }, [userId, refresh]);
 
+  // Create or update the single savings goal.
+  const upsertGoal = useCallback(async (name: string, target: number) => {
+    if (!supabase || !userId) return;
+    const goalId = (goalRow as (Goal & { id?: string }) | null)?.id;
+    if (goalId) {
+      await supabase.from("savings_goals").update({ name, target }).eq("id", goalId).eq("user_id", userId);
+    } else {
+      await supabase.from("savings_goals").insert({ user_id: userId, name, target, saved: 0 });
+    }
+    await refresh();
+  }, [userId, goalRow, refresh]);
+
+  // Wipe all of the user's data (transactions, goal, learned memory).
+  const deleteAllData = useCallback(async () => {
+    if (!supabase || !userId) return;
+    await Promise.all([
+      supabase.from("transactions").delete().eq("user_id", userId),
+      supabase.from("savings_goals").delete().eq("user_id", userId),
+      supabase.from("user_memory").delete().eq("user_id", userId),
+    ]);
+    setMemory([]);
+    setFirstQuestion(null);
+    setQaHistory([]);
+    setAskedCount(0);
+    setFlowDone(false);
+    await refresh();
+  }, [userId, refresh]);
+
+  // Load the learned-memory rows for display on Profile.
+  const refreshMemory = useCallback(async () => {
+    if (!supabase || !userId) {
+      setMemory([]);
+      return;
+    }
+    try {
+      const { data } = await supabase
+        .from("user_memory")
+        .select("id, key, value")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(50);
+      setMemory((data as MemoryRow[]) ?? []);
+    } catch {
+      setMemory([]);
+    }
+  }, [userId]);
+
+  const deleteMemory = useCallback(async (id: string) => {
+    if (!supabase || !userId) return;
+    await supabase.from("user_memory").delete().eq("id", id).eq("user_id", userId);
+    setMemory((m) => m.filter((row) => row.id !== id));
+  }, [userId]);
+
   const goal: Goal = goalRow ?? DEFAULT_GOAL;
   const summary = useMemo(() => computeSummary(transactions, goal), [transactions, goal]);
 
@@ -277,6 +346,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         maxQuestions: MAX_QUESTIONS,
         answerQuestion,
         endFlow,
+        upsertGoal,
+        deleteAllData,
+        memory,
+        refreshMemory,
+        deleteMemory,
       }}
     >
       {children}

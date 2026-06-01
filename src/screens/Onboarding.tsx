@@ -11,10 +11,18 @@ const banks = ["Select bank or app", "HDFC", "SBI", "ICICI", "Axis", "Kotak", "G
 export default function Onboarding() {
   const nav = useNavigate();
   const { signUp, signIn } = useAuth();
-  const { importFromFile, firstQuestion, askedCount, maxQuestions, flowDone, flowLoading, answerQuestion } = useFinance();
+  const { importFromFile, upsertGoal, firstQuestion, askedCount, maxQuestions, flowDone, flowLoading, answerQuestion } = useFinance();
   const [step, setStep] = useState(1);
   const next = () => setStep((s) => Math.min(s + 1, TOTAL));
   const fileRef = useRef<HTMLInputElement>(null);
+  const [goalTarget, setGoalTarget] = useState("10000");
+
+  // Persist the savings goal captured in step 4 before landing on the dashboard.
+  const finishQuestions = async () => {
+    const target = Number(goalTarget);
+    if (target > 0) await upsertGoal("Savings goal", target);
+    next();
+  };
 
   // auth form state
   const [mode, setMode] = useState<"signup" | "login">("signup");
@@ -181,7 +189,12 @@ export default function Onboarding() {
               <label className="text-xs font-semibold mt-5 block" style={{ color: C.muted }}>YOUR SAVINGS GOAL THIS MONTH</label>
               <div className="flex items-center rounded-xl px-3 mt-1" style={inputStyle}>
                 <span style={{ color: C.muted }}>₹</span>
-                <input type="number" defaultValue={10000} className="w-full bg-transparent outline-none py-3 px-2 text-lg" />
+                <input
+                  type="number"
+                  value={goalTarget}
+                  onChange={(e) => setGoalTarget(e.target.value)}
+                  className="w-full bg-transparent outline-none py-3 px-2 text-lg"
+                />
               </div>
 
               {(firstQuestion || flowLoading || (flowDone && askedCount > 0)) && (
@@ -224,10 +237,10 @@ export default function Onboarding() {
                 </div>
               )}
 
-              <button onClick={next} className="w-full rounded-full py-3 font-semibold mt-5 flex items-center justify-center gap-2" style={{ backgroundColor: C.emerald, color: C.onEmerald }}>
+              <button onClick={finishQuestions} className="w-full rounded-full py-3 font-semibold mt-5 flex items-center justify-center gap-2" style={{ backgroundColor: C.emerald, color: C.onEmerald }}>
                 Continue <ArrowRight size={16} />
               </button>
-              <button onClick={next} className="text-sm mt-3 mx-auto block" style={{ color: C.muted }}>Skip for now</button>
+              <button onClick={finishQuestions} className="text-sm mt-3 mx-auto block" style={{ color: C.muted }}>Skip for now</button>
             </div>
           )}
 

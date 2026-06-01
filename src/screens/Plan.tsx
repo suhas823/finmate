@@ -11,6 +11,26 @@ export default function Plan() {
   const s = f.summary;
   const pct = f.goal.target ? Math.round((f.goal.saved / f.goal.target) * 100) : 0;
 
+  // Edit-goal inline editor
+  const [editing, setEditing] = useState(false);
+  const [gName, setGName] = useState(f.goal.name);
+  const [gTarget, setGTarget] = useState(String(f.goal.target));
+  const [savingGoal, setSavingGoal] = useState(false);
+
+  const openEdit = () => {
+    setGName(f.goal.name === "Set a savings goal" ? "" : f.goal.name);
+    setGTarget(f.goal.target ? String(f.goal.target) : "");
+    setEditing(true);
+  };
+  const saveGoal = async () => {
+    const target = Number(gTarget);
+    if (!gName.trim() || !target || target <= 0) return;
+    setSavingGoal(true);
+    await f.upsertGoal(gName.trim(), target);
+    setSavingGoal(false);
+    setEditing(false);
+  };
+
   return (
     <div className="space-y-6">
       <Reveal delay={0}>
@@ -66,14 +86,49 @@ export default function Plan() {
 
               <Reveal delay={250}>
                 <Card>
-                  <div className="flex justify-between items-center mb-2">
-                    <span className="font-semibold">{f.goal.name}</span>
-                    <span className="text-sm" style={{ color: C.muted }}>{pct}%</span>
-                  </div>
-                  <Progress pct={pct} color={C.emerald} />
-                  <div className="text-sm mt-2" style={{ color: C.muted }}>{inr(f.goal.saved)} of {inr(f.goal.target)}</div>
-                  {f.goal.saved > 0 && <div className="text-sm mt-2" style={{ color: C.emerald }}>You've started — that's the hardest part 🌱</div>}
-                  <button className="text-sm font-semibold mt-3" style={{ color: C.emerald }}>Edit goal</button>
+                  {editing ? (
+                    <>
+                      <div className="eyebrow mb-3">Edit your goal</div>
+                      <label className="text-xs font-semibold" style={{ color: C.muted }}>GOAL NAME</label>
+                      <input
+                        value={gName}
+                        onChange={(e) => setGName(e.target.value)}
+                        placeholder="Emergency Fund"
+                        className="w-full rounded-xl px-3 py-3 mt-1 mb-3 bg-transparent outline-none text-sm"
+                        style={{ border: `1px solid ${C.line}` }}
+                      />
+                      <label className="text-xs font-semibold" style={{ color: C.muted }}>TARGET THIS MONTH</label>
+                      <div className="flex items-center rounded-xl px-3 mt-1 mb-4" style={{ border: `1px solid ${C.line}` }}>
+                        <span style={{ color: C.muted }}>₹</span>
+                        <input
+                          type="number"
+                          value={gTarget}
+                          onChange={(e) => setGTarget(e.target.value)}
+                          placeholder="10000"
+                          className="w-full bg-transparent outline-none py-3 px-2 text-lg"
+                        />
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => setEditing(false)} className="flex-1 rounded-full py-2.5 text-sm font-semibold" style={{ border: `1px solid ${C.line}`, color: C.ink }}>
+                          Cancel
+                        </button>
+                        <button onClick={saveGoal} disabled={savingGoal} className="flex-1 rounded-full py-2.5 text-sm font-semibold disabled:opacity-60" style={{ backgroundColor: C.emerald, color: C.onEmerald }}>
+                          {savingGoal ? "Saving…" : "Save goal"}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex justify-between items-center mb-2">
+                        <span className="font-semibold">{f.goal.name}</span>
+                        <span className="text-sm" style={{ color: C.muted }}>{pct}%</span>
+                      </div>
+                      <Progress pct={pct} color={C.emerald} />
+                      <div className="text-sm mt-2" style={{ color: C.muted }}>{inr(f.goal.saved)} of {inr(f.goal.target)}</div>
+                      {f.goal.saved > 0 && <div className="text-sm mt-2" style={{ color: C.emerald }}>You've started — that's the hardest part 🌱</div>}
+                      <button onClick={openEdit} className="text-sm font-semibold mt-3" style={{ color: C.emerald }}>Edit goal</button>
+                    </>
+                  )}
                 </Card>
               </Reveal>
             </div>
