@@ -1,9 +1,8 @@
-// Vercel serverless function — proxies /api/llm/* to NVIDIA NIM with the
-// Authorization header injected server-side. Mirrors the Vite dev proxy.
-// The frontend never sees NVIDIA_API_KEY.
+// Vercel serverless function — proxies /api/llm/chat/completions to NVIDIA NIM
+// with the Authorization header injected server-side. The frontend never sees
+// NVIDIA_API_KEY.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 
-// Hobby tier allows up to 60s; LLM calls fit inside our 55s client timeout.
 export const config = { maxDuration: 60 };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -18,12 +17,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
-  const segs = req.query.path;
-  const path = Array.isArray(segs) ? segs.join("/") : segs ?? "";
-  const upstreamUrl = `https://integrate.api.nvidia.com/v1/${path}`;
-
   try {
-    const upstream = await fetch(upstreamUrl, {
+    const upstream = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
